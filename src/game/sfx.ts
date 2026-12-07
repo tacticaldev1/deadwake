@@ -9,7 +9,7 @@ export function isMuted() { return muted; }
 
 export function setMuted(v: boolean) {
   muted = v;
-  try { localStorage.setItem('deadwake_muted', v ? '1' : '0'); } catch {}
+  try { localStorage.setItem('deadwake_muted', v ? '1' : '0'); } catch { /* storage unavailable */ }
   if (v) stopAmbient();
 }
 
@@ -230,4 +230,35 @@ export function stopAmbient() {
     clearInterval(ambientInterval);
     ambientInterval = null;
   }
+}
+
+// Distant thunder during storms: a low rumble with a crack on top.
+export function sfxThunder() {
+  playNoise(1.4, 0.16);
+  playTone(55, 1.0, 'sine', 0.12);
+  setTimeout(() => playNoise(0.6, 0.08), 180);
+}
+
+// Repair kit / life ring: a warm rising pair.
+export function sfxRepair() {
+  playTone(392, 0.12, 'triangle', 0.09);
+  setTimeout(() => playTone(523, 0.18, 'triangle', 0.08), 90);
+}
+
+// Hull hit: a short hollow knock.
+export function sfxHullHit() {
+  playNoise(0.25, 0.18);
+  playTone(95, 0.22, 'square', 0.08);
+}
+
+// Guided-voyage step complete: a small bright chime.
+export function sfxObjective() {
+  playTone(660, 0.09, 'sine', 0.08);
+  setTimeout(() => playTone(880, 0.14, 'sine', 0.07), 80);
+}
+
+// A father's-log page turned up on discovering a port.
+export function sfxLogPage() {
+  playNoise(0.18, 0.05);
+  setTimeout(() => playTone(330, 0.4, 'sine', 0.05), 60);
 }

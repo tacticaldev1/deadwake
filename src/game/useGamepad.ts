@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 // PS4/PS5 controllers both report as when the browser recognizes them as a
 // "standard" gamepad (true for every current Xbox and PlayStation pad).
 const BTN_CONFIRM = 0;   // Xbox A / PlayStation Cross — interact, dock, talk
+const BTN_BACK = 1;      // Xbox B / PlayStation Circle — back out of menus
 const BTN_FIRE = 2;      // Xbox X / PlayStation Square — fire the cannon
 const BTN_CHART = 3;     // Xbox Y / PlayStation Triangle — toggle the chart
 const BTN_START = 9;     // Xbox Menu / PlayStation Options — pause menu
@@ -36,6 +37,7 @@ export function useGamepad(onConnectionChange?: (connected: boolean, name: strin
     const held: Record<HeldKey, boolean> = { w: false, a: false, s: false, d: false, e: false, ' ': false };
     let startHeld = false;
     let chartHeld = false;
+    let backHeld = false;
 
     const setHeld = (key: HeldKey, next: boolean) => {
       if (next === held[key]) return;
@@ -64,6 +66,10 @@ export function useGamepad(onConnectionChange?: (connected: boolean, name: strin
         if (startPressed && !startHeld) dispatchKey('keydown', 'Escape');
         startHeld = startPressed;
 
+        const backPressed = !!pad.buttons[BTN_BACK]?.pressed;
+        if (backPressed && !backHeld) dispatchKey('keydown', 'Escape');
+        backHeld = backPressed;
+
         const chartPressed = !!pad.buttons[BTN_CHART]?.pressed;
         if (chartPressed && !chartHeld) dispatchKey('keydown', 'm');
         chartHeld = chartPressed;
@@ -71,6 +77,7 @@ export function useGamepad(onConnectionChange?: (connected: boolean, name: strin
         for (const key of HELD_KEYS) setHeld(key, false);
         startHeld = false;
         chartHeld = false;
+        backHeld = false;
       }
 
       rafId = requestAnimationFrame(poll);

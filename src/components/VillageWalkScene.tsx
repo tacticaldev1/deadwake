@@ -12,6 +12,8 @@ import { FriendshipState, getFriendshipLevel, getFriendshipTier, getFriendshipPr
 import DialogueBox from './DialogueBox';
 import { sfxButtonClick, sfxMissionAccept, sfxMissionComplete, sfxCargoPickup, sfxCargoDeliver } from '../game/sfx';
 import { FacingDir } from '../net/directionAngle';
+import { useMenuNavigation } from '../hooks/use-menu-navigation';
+import { captainTitle } from '../game/profile';
 
 // A co-op party member currently walking the same village, for rendering only
 // — this component never mutates or validates anything about other players.
@@ -74,6 +76,8 @@ function pickNpcDialogue(npcId: string, act: number): DialogueSequence | null {
 // buildings without feeling cramped.
 const W = 720;
 const H = 450;
+// Top edge of the harbour water (see renderScene's waterY).
+const SHORE_Y = H - 45;
 const PLAYER_SPEED = 85;
 const INTERACT_RANGE = 26;
 
@@ -224,8 +228,11 @@ const VillageWalkScene: React.FC<Props> = ({
       setDialogue(DIALOGUES[choice.nextId]);
       return;
     }
+    // A choice that just ends the conversation counts as finishing it (the
+    // Haven welcome now ends on a choice, and must still mark the visit done).
+    if (isFirstVisit && village.id === 'haven') onFirstVisitDone();
     setDialogue(null);
-  }, [onMilestone]);
+  }, [onMilestone, isFirstVisit, village.id, onFirstVisitDone]);
 
   // Game loop
   useEffect(() => {
@@ -266,7 +273,10 @@ const VillageWalkScene: React.FC<Props> = ({
       }
       // Clamp to walkable area
       p.x = Math.max(30, Math.min(W - 30, p.x));
-      p.y = Math.max(90, Math.min(H - 12, p.y));
+      const onDock = Math.abs(p.x - W / 2) < 30;
+      p.y = Math.max(90, Math.min(onDock ? H - 16 : SHORE_Y - 6, p.y));
+      // Can't step off the side of the dock into the water either.
+      if (p.y > SHORE_Y - 6 && !onDock) p.y = SHORE_Y - 6;
 
       // Nearest interactable
       let closest: Nearby | null = null;
@@ -379,6 +389,42 @@ const VillageWalkScene: React.FC<Props> = ({
     setPendingHireNpc(null);
   };
 
+  // Keyboard / controller for every prompt in port. Before this, the Set Sail
+  // and mission prompts only responded to clicks — a controller player could
+  // open them but never get past them.
+  const offerRef = useRef<HTMLDivElement>(null);
+  const hireRef = useRef<HTMLDivElement>(null);
+  const boardRef = useRef<HTMLDivElement>(null);
+  const cargoRef = useRef<HTMLDivElement>(null);
+  const leaveRef = useRef<HTMLDivElement>(null);
+  const closeOffer = useCallback(() => setPendingMissionNpc(null), []);
+  const closeHire = useCallback(() => setPendingHireNpc(null), []);
+  const closeBoard = useCallback(() => setShowMissionBoard(false), []);
+  const closeCargo = useCallback(() => setShowCargoPost(false), []);
+  const closeLeave = useCallback(() => setShowLeaveConfirm(false), []);
+  const navOn = !paused;
+  useMenuNavigation(offerRef, { active: navOn && !dialogue && !!pendingMission, onBack: closeOffer, autoFocus: true, lr: true });
+  useMenuNavigation(hireRef, { active: navOn && !dialogue && !!pendingHireInfo, onBack: closeHire, autoFocus: true, lr: true });
+  useMenuNavigation(boardRef, { active: navOn && showMissionBoard, onBack: closeBoard, autoFocus: true });
+  useMenuNavigation(cargoRef, { active: navOn && showCargoPost, onBack: closeCargo, autoFocus: true });
+  useMenuNavigation(leaveRef, { active: navOn && showLeaveConfirm, onBack: closeLeave, autoFocus: true, lr: true });
+
+  // "What now?" — a one-line nudge so nobody is left wandering the square.
+  const objective = (() => {
+    const active = missionState.activeMission;
+    if (isDeliveryDestination) return 'Hand over the cargo: press DELIVER above.';
+    if (active) {
+      const dest = active.toVillage ? getVillage(active.toVillage, outposts)?.name : null;
+      if (dest && active.toVillage !== village.id) return `Walk down to the dock and press E to sail for ${dest}.`;
+      return `Set sail to finish "${active.title}" out on open water.`;
+    }
+    const story = availableMissions.find(m => !m.generated);
+    if (story) return `${NPC_PORTRAITS[story.giver]?.name || 'Someone'} has work for you — look for the "!" and press E.`;
+    const fresh = villageNpcs.find(id => !talkedTo.has(id));
+    if (fresh) return `Meet the locals: ${NPC_PORTRAITS[fresh]?.name} hasn't spoken with you yet.`;
+    return 'Check the NOTICES board for work, or head to the dock to set sail.';
+  })();
+
   return (
     <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-background">
       <div className="absolute inset-0 scanlines opacity-10 pointer-events-none" />
@@ -388,7 +434,7 @@ const VillageWalkScene: React.FC<Props> = ({
         <div className="pixel-border bg-card/90 px-3 py-2">
           <div className="font-display text-[9px] text-muted-foreground">YOU ARE IN</div>
           <div className="font-display text-[11px] text-primary">{village.name.toUpperCase()}</div>
-          <div className="font-body text-sm text-muted-foreground mt-0.5">Captain {profile.name}</div>
+          <div className="font-body text-sm text-muted-foreground mt-0.5">{captainTitle(profile.name)}</div>
         </div>
         <div className="flex items-center gap-2">
           <div className="pixel-border bg-card/90 px-3 py-2">
@@ -405,6 +451,12 @@ const VillageWalkScene: React.FC<Props> = ({
           </div>
         </div>
       </div>
+
+      {!dialogue && (
+        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 pointer-events-none px-3 py-1 font-body text-sm text-primary/90 text-center whitespace-nowrap max-w-[96vw] overflow-hidden text-ellipsis">
+          ▸ {objective}
+        </div>
+      )}
 
       {missionState.activeMission && (
         <div className="absolute top-16 left-1/2 -translate-x-1/2 z-20 pixel-border bg-card/90 px-3 py-1.5 max-w-[280px]">
@@ -458,7 +510,7 @@ const VillageWalkScene: React.FC<Props> = ({
       </div>
 
       {/* Controls hint */}
-      <div className="mt-16 font-body text-sm text-muted-foreground text-center px-4">
+      <div className={`mt-16 font-body text-sm text-muted-foreground text-center px-4 transition-opacity ${dialogue ? 'opacity-0' : ''}`}>
         {showTouchControls
           ? <>Move: D-pad &nbsp;·&nbsp; Interact: E button</>
           : <>Move: WASD / Arrows &nbsp;·&nbsp; Interact: E / Space</>}
@@ -484,7 +536,7 @@ const VillageWalkScene: React.FC<Props> = ({
       {/* Mission offer from NPC after dialogue */}
       {!dialogue && pendingMission && (
         <div className="absolute inset-0 z-40 flex items-center justify-center p-4 bg-background/70 animate-fade-in">
-          <div className="pixel-border bg-card p-4 max-w-sm w-full">
+          <div ref={offerRef} className="pixel-border bg-card p-4 max-w-sm w-full">
             <div className="font-display text-[10px] text-primary mb-2">MISSION OFFERED</div>
             <div className="font-display text-xs text-foreground mb-2">{pendingMission.title}</div>
             <p className="font-body text-base text-foreground/90 mb-3">{pendingMission.description}</p>
@@ -507,7 +559,7 @@ const VillageWalkScene: React.FC<Props> = ({
           with a mission offer from the same interaction */}
       {!dialogue && pendingHireInfo && (
         <div className="absolute inset-0 z-40 flex items-center justify-center p-4 bg-background/70 animate-fade-in">
-          <div className="pixel-border bg-card p-4 max-w-sm w-full">
+          <div ref={hireRef} className="pixel-border bg-card p-4 max-w-sm w-full">
             <div className="font-display text-[10px] text-primary mb-2">HIRE AS CAPTAIN?</div>
             <div className="font-display text-xs text-foreground mb-2">{pendingHireInfo.name}</div>
             <p className="font-body text-base text-foreground/90 mb-4">
@@ -531,10 +583,10 @@ const VillageWalkScene: React.FC<Props> = ({
       {/* Mission board modal */}
       {showMissionBoard && (
         <div className="absolute inset-0 z-40 flex items-center justify-center p-4 bg-background/80 animate-fade-in">
-          <div className="pixel-border bg-card p-4 max-w-md w-full max-h-[80vh] overflow-y-auto">
+          <div ref={boardRef} className="pixel-border bg-card p-4 max-w-md w-full max-h-[80vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-3">
               <div className="font-display text-xs text-primary">MISSION BOARD</div>
-              <button onClick={() => { sfxButtonClick(); setShowMissionBoard(false); }} className="font-display text-[10px] text-muted-foreground hover:text-foreground">[X]</button>
+              <button data-nav-skip onClick={() => { sfxButtonClick(); setShowMissionBoard(false); }} className="font-display text-[10px] text-muted-foreground hover:text-foreground">[X]</button>
             </div>
             {missionState.activeMission && (
               <div className="mb-3 p-3 pixel-border bg-primary/10">
@@ -570,10 +622,10 @@ const VillageWalkScene: React.FC<Props> = ({
       {/* Goods post: pick up trade goods here, deliver ones bound for this village */}
       {showCargoPost && (
         <div className="absolute inset-0 z-40 flex items-center justify-center p-4 bg-background/80 animate-fade-in">
-          <div className="pixel-border bg-card p-4 max-w-md w-full max-h-[80vh] overflow-y-auto">
+          <div ref={cargoRef} className="pixel-border bg-card p-4 max-w-md w-full max-h-[80vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-3">
               <div className="font-display text-xs text-primary">GOODS POST</div>
-              <button onClick={() => { sfxButtonClick(); setShowCargoPost(false); }} className="font-display text-[10px] text-muted-foreground hover:text-foreground">[X]</button>
+              <button data-nav-skip onClick={() => { sfxButtonClick(); setShowCargoPost(false); }} className="font-display text-[10px] text-muted-foreground hover:text-foreground">[X]</button>
             </div>
 
             <div className="font-display text-[9px] text-muted-foreground mb-2">IN YOUR HOLD ({cargo.hold.length}/{MAX_CARGO_HOLD})</div>
@@ -647,7 +699,7 @@ const VillageWalkScene: React.FC<Props> = ({
       {/* Leave confirmation */}
       {showLeaveConfirm && (
         <div className="absolute inset-0 z-40 flex items-center justify-center p-4 bg-background/80 animate-fade-in">
-          <div className="pixel-border bg-card p-4 max-w-sm w-full">
+          <div ref={leaveRef} className="pixel-border bg-card p-4 max-w-sm w-full">
             <div className="font-display text-xs text-primary mb-3">SET SAIL?</div>
             <p className="font-body text-base text-foreground/90 mb-4">
               {missionState.activeMission
@@ -730,42 +782,92 @@ function renderScene(
   };
   ctx.fillStyle = skyBg[vibe];
   ctx.fillRect(0, 0, W, H);
+  const seed = village.x * 0.013 + village.y * 0.007;
 
-  // Distant hills
-  ctx.fillStyle = vibe === 'forbidden' ? 'hsl(10, 18%, 10%)' : 'hsl(210, 20%, 11%)';
-  for (let i = 0; i < 6; i++) {
-    const bx = i * 135;
-    ctx.fillRect(bx, 45, 90, 45);
-    ctx.fillRect(bx + 15, 30, 60, 30);
+  // Stars and a moon, except where the fog or the ash hides them
+  if (vibe !== 'foggy') {
+    for (let i = 0; i < 46; i++) {
+      const sx = (i * 157 + Math.floor(seed * 100)) % W;
+      const sy = (i * 61) % 70 + 4;
+      const tw = 0.35 + 0.35 * Math.sin(time * (1 + (i % 4) * 0.6) + i);
+      ctx.fillStyle = vibe === 'forbidden' ? `rgba(220,150,120,${tw * 0.5})` : `rgba(210,225,240,${tw})`;
+      ctx.fillRect(sx, sy, 1, 1);
+    }
+    const mx = vibe === 'forbidden' ? W * 0.78 : W * 0.2, my = 26;
+    const mg = ctx.createRadialGradient(mx, my, 4, mx, my, 46);
+    mg.addColorStop(0, vibe === 'forbidden' ? 'rgba(200,80,50,0.25)' : 'rgba(200,220,240,0.22)');
+    mg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = mg;
+    ctx.fillRect(mx - 46, 0, 92, 80);
+    ctx.fillStyle = vibe === 'forbidden' ? 'hsl(10, 55%, 50%)' : 'hsl(210, 30%, 86%)';
+    ctx.fillRect(px(mx - 4), my - 7, 8, 14);
+    ctx.fillRect(px(mx - 6), my - 5, 12, 10);
+    ctx.fillRect(px(mx - 7), my - 3, 14, 6);
+    ctx.fillStyle = vibe === 'forbidden' ? 'hsl(10, 45%, 40%)' : 'hsl(210, 18%, 72%)';
+    ctx.fillRect(px(mx - 3), my - 3, 3, 2); // craters
+    ctx.fillRect(px(mx + 2), my + 1, 2, 2);
+    ctx.fillRect(px(mx - 2), my + 3, 2, 1);
   }
 
+  // Two ridgelines of distant hills, a little different for every port
+  const ridge = (base: number, amp: number, freq: number, color: string) => {
+    ctx.fillStyle = color;
+    for (let x = 0; x < W; x += 3) {
+      const h = Math.sin(x * freq + seed) * amp + Math.sin(x * freq * 2.7 + seed * 3) * amp * 0.4;
+      const top = Math.round(base - Math.abs(h));
+      ctx.fillRect(x, top, 3, 92 - top);
+    }
+  };
+  ridge(62, 26, 0.011, vibe === 'forbidden' ? 'hsl(10, 16%, 9%)' : vibe === 'foggy' ? 'hsl(225, 12%, 14%)' : 'hsl(212, 22%, 11%)');
+  ridge(80, 14, 0.023, vibe === 'forbidden' ? 'hsl(10, 18%, 11%)' : vibe === 'foggy' ? 'hsl(225, 12%, 16%)' : 'hsl(212, 20%, 13%)');
+
   // Ground path/dirt — ashen for Ashenreach, otherwise warm dirt
-  const groundHue = vibe === 'forbidden' ? 'hsl(10, 10%, 12%)' : 'hsl(30, 12%, 14%)';
+  const groundHue = vibe === 'forbidden' ? 'hsl(10, 10%, 15%)' : vibe === 'fishing' ? 'hsl(40, 14%, 19%)' : 'hsl(30, 13%, 18%)';
   ctx.fillStyle = groundHue;
   ctx.fillRect(0, 90, W, H - 135);
 
   // Path lines (dirt texture)
-  ctx.fillStyle = vibe === 'forbidden' ? 'hsl(10, 12%, 15%)' : 'hsl(30, 15%, 17%)';
+  ctx.fillStyle = vibe === 'forbidden' ? 'hsl(10, 12%, 18%)' : 'hsl(30, 16%, 22%)';
   ctx.fillRect(W / 2 - 30, 90, 60, H - 135);
   ctx.fillRect(90, 255, W - 180, 30);
 
   // Cobble specks
-  ctx.fillStyle = vibe === 'forbidden' ? 'hsl(10, 20%, 10%)' : 'hsl(30, 10%, 20%)';
+  ctx.fillStyle = vibe === 'forbidden' ? 'hsl(10, 20%, 12%)' : 'hsl(30, 12%, 25%)';
   for (let i = 0; i < 60; i++) {
     const sx = (i * 47) % W;
     const sy = 98 + ((i * 31) % (H - 150));
     ctx.fillRect(sx, sy, 2, 2);
+  }
+  // Grass tufts (ash-grey and sparse at Ashenreach)
+  ctx.fillStyle = vibe === 'forbidden' ? 'hsl(20, 6%, 22%)' : 'hsl(110, 18%, 20%)';
+  for (let i = 0; i < 70; i++) {
+    const gx = (i * 89 + 13) % W;
+    const gy = 100 + ((i * 53) % (H - 160));
+    if (Math.abs(gx - W / 2) < 34 || (gy > 250 && gy < 290 && gx > 85 && gx < W - 85)) continue; // keep paths clear
+    ctx.fillRect(gx, gy, 1, 2);
+    ctx.fillRect(gx + 2, gy - 1, 1, 3);
+    ctx.fillRect(gx + 4, gy, 1, 2);
   }
 
   // Water at bottom
   const waterY = H - 45;
   ctx.fillStyle = 'hsl(210, 40%, 8%)';
   ctx.fillRect(0, waterY, W, 45);
+  ctx.fillStyle = 'hsl(210, 40%, 12%)';
+  ctx.fillRect(0, waterY, W, 2); // wet shoreline
   // water shimmer
-  ctx.fillStyle = 'hsl(200, 30%, 18%)';
+  ctx.fillStyle = 'hsl(200, 30%, 20%)';
   for (let i = 0; i < 28; i++) {
     const wx = (i * 27 + Math.floor(time * 12)) % W;
     ctx.fillRect(wx, waterY + 6 + (i % 3) * 6, 9, 1);
+  }
+  // Lantern light dancing on the harbor water either side of the dock
+  for (const lx of [W / 2 - 40, W / 2 + 40]) {
+    for (let r = 0; r < 6; r++) {
+      const wob = Math.sin(time * 3 + r * 1.3 + lx) * 3;
+      ctx.fillStyle = `rgba(255,190,110,${0.28 - r * 0.04})`;
+      ctx.fillRect(px(lx - 3 + wob), waterY + 5 + r * 6, 6 - (r % 2) * 2, 1);
+    }
   }
 
   // Dock
@@ -773,6 +875,15 @@ function renderScene(
   ctx.fillRect(W / 2 - 36, waterY - 6, 72, 36);
   ctx.fillStyle = 'hsl(25, 15%, 10%)';
   for (let i = 0; i < 5; i++) ctx.fillRect(W / 2 - 33 + i * 17, waterY - 6, 3, 36);
+  // Dock lantern posts — "keep the lanterns lit"
+  for (const lx of [W / 2 - 40, W / 2 + 38]) {
+    ctx.fillStyle = 'hsl(25, 15%, 9%)';
+    ctx.fillRect(lx, waterY - 20, 2, 18);
+    ctx.fillRect(lx - 2, waterY - 22, 6, 2);
+    const fl = 0.8 + Math.sin(time * 9 + lx) * 0.1 + Math.sin(time * 23 + lx) * 0.1;
+    ctx.fillStyle = `rgba(255,${Math.round(180 + fl * 40)},110,${fl})`;
+    ctx.fillRect(lx - 1, waterY - 27, 4, 5);
+  }
 
   // Boat moored to dock (right of it) — the player's own ship, matching their chosen skin
   drawBoat(ctx, W / 2 + 51, waterY + 9, time, boatSkin.hullColor, boatSkin.mastColor, boatSkin.sailColor);
@@ -834,11 +945,35 @@ function renderScene(
   // Ambient vibe effects (fog banks, falling ash, gulls, dust)
   drawAmbience(ctx, vibe, time);
 
-  // NPCs
+  // NPC bodies
+  for (const it of interactables) {
+    if (it.kind !== 'npc' || !it.id) continue;
+    drawPerson(ctx, it.x, it.y, NPC_PORTRAITS[it.id].color, 'down', false, time + it.x * 0.1);
+  }
+  if (otherPlayers) {
+    for (const peer of otherPlayers) drawPerson(ctx, peer.x, peer.y, peer.outfitColor, peer.dir, false, time, peer.hairColor, peer.accentColor);
+  }
+  // Player
+  drawPerson(ctx, player.x, player.y, profile.outfitColor, player.dir, player.moving && Math.floor(player.animT) % 2 === 0, time, profile.hairColor, profile.accentColor);
+
+  // ---- Night lighting: darken everything, then let lamps, windows and the
+  // player's own lantern punch warm pools through it.
+  const lights: { x: number; y: number; r: number }[] = [];
+  for (const b of layout.buildings) {
+    lights.push({ x: b.x + 11, y: b.y + b.h / 2, r: 46 }, { x: b.x + b.w - 11, y: b.y + b.h / 2, r: 46 });
+  }
+  lights.push({ x: W / 2 - 39, y: waterY - 24, r: 70 }, { x: W / 2 + 39, y: waterY - 24, r: 70 });
+  lights.push({ x: layout.boardPos.x, y: layout.boardPos.y - 6, r: 52 });
+  lights.push({ x: layout.cargoPos.x, y: layout.cargoPos.y, r: 44 });
+  if (layout.chartPos) lights.push({ x: layout.chartPos.x, y: layout.chartPos.y, r: 44 });
+  if (layout.shopPos) lights.push({ x: layout.shopPos.x, y: layout.shopPos.y, r: 40 });
+  lights.push({ x: player.x, y: player.y - 4, r: 58 });
+  drawNightLighting(ctx, vibe, lights, time);
+
+  // NPC labels and quest markers (drawn after lighting so they stay readable)
   for (const it of interactables) {
     if (it.kind !== 'npc' || !it.id) continue;
     const info = NPC_PORTRAITS[it.id];
-    drawPerson(ctx, it.x, it.y, info.color, 'down', false, time + it.x * 0.1);
     // Name label
     drawLabel(ctx, info.name.toUpperCase(), it.x, it.y - 18, 7, 'hsla(0,0%,96%,0.95)');
     // Indicators
@@ -864,17 +999,10 @@ function renderScene(
     }
   }
 
-  // Other co-op players sharing this village (rendered with their own real colors, no
-  // special-casing needed since drawPerson already takes every color as a param)
+  // Other co-op players' names (bodies were drawn before the lighting pass)
   if (otherPlayers) {
-    for (const peer of otherPlayers) {
-      drawPerson(ctx, peer.x, peer.y, peer.outfitColor, peer.dir, false, time, peer.hairColor, peer.accentColor);
-      drawLabel(ctx, peer.name.toUpperCase(), peer.x, peer.y - 18, 6, 'hsla(180,45%,70%,0.9)');
-    }
+    for (const peer of otherPlayers) drawLabel(ctx, peer.name.toUpperCase(), peer.x, peer.y - 18, 6, 'hsla(180,45%,70%,0.9)');
   }
-
-  // Player
-  drawPerson(ctx, player.x, player.y, profile.outfitColor, player.dir, player.moving && Math.floor(player.animT) % 2 === 0, time, profile.hairColor, profile.accentColor);
 
   // Vignette / fog overlay — thicker and cooler in Mistford, ember-tinted in Ashenreach
   const vignetteBase = vibe === 'foggy' ? 0.55 : vibe === 'forbidden' ? 0.45 : 0.4;
@@ -889,6 +1017,44 @@ function renderScene(
   // Scanlines
   ctx.fillStyle = 'rgba(0,0,0,0.06)';
   for (let y = 0; y < H; y += 2) ctx.fillRect(0, y, W, 1);
+}
+
+// Offscreen darkness layer, reused between frames.
+let lightLayer: HTMLCanvasElement | null = null;
+function drawNightLighting(ctx: CanvasRenderingContext2D, vibe: Village['vibe'], lights: { x: number; y: number; r: number }[], time: number) {
+  if (typeof document === 'undefined') return;
+  if (!lightLayer) { lightLayer = document.createElement('canvas'); lightLayer.width = W; lightLayer.height = H; }
+  const l = lightLayer.getContext('2d');
+  if (!l) return;
+  const dark = vibe === 'forbidden' ? 'rgba(16,4,2,0.5)' : vibe === 'foggy' ? 'rgba(18,22,30,0.42)' : 'rgba(3,7,16,0.44)';
+  l.globalCompositeOperation = 'source-over';
+  l.clearRect(0, 0, W, H);
+  l.fillStyle = dark;
+  l.fillRect(0, 0, W, H);
+  l.globalCompositeOperation = 'destination-out';
+  for (const lt of lights) {
+    const r = lt.r * (0.96 + Math.sin(time * 7 + lt.x) * 0.04);
+    const g = l.createRadialGradient(lt.x, lt.y, 0, lt.x, lt.y, r);
+    g.addColorStop(0, 'rgba(0,0,0,0.95)');
+    g.addColorStop(0.5, 'rgba(0,0,0,0.5)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    l.fillStyle = g;
+    l.fillRect(lt.x - r, lt.y - r, r * 2, r * 2);
+  }
+  ctx.drawImage(lightLayer, 0, 0);
+  // Warm additive bloom at each lamp
+  const warm = vibe === 'forbidden' ? '255,90,50' : vibe === 'fishing' ? '150,210,240' : vibe === 'foggy' ? '190,210,240' : '255,190,110';
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const lt of lights) {
+    const r = lt.r * 0.55;
+    const g = ctx.createRadialGradient(lt.x, lt.y, 0, lt.x, lt.y, r);
+    g.addColorStop(0, `rgba(${warm},0.13)`);
+    g.addColorStop(1, `rgba(${warm},0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(lt.x - r, lt.y - r, r * 2, r * 2);
+  }
+  ctx.restore();
 }
 
 function drawPerson(

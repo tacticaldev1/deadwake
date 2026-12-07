@@ -15,6 +15,11 @@ export interface BoatSkin {
   handlingMod: number;
   description: string;
   wakeColor: string;
+  // Cosmetics bought in the shop, folded in by useGameLoop at voyage start so
+  // the renderer can actually show them (before, buying a sail style or wake
+  // trail changed nothing on screen).
+  sailStyle?: SailStyle;
+  trail?: TrailEffect;
 }
 
 export interface SailStyle {
@@ -52,12 +57,16 @@ export interface Obstacle {
   health?: number;
   vx?: number;
   vy?: number;
+  // Seconds of white hit-flash left after a cannonball strikes it.
+  hitFlash?: number;
+  // Tutorial practice hulk: drifts in place, never chases, never hurts.
+  dummy?: boolean;
 }
 
 export interface Collectible {
   x: number;
   y: number;
-  type: 'coin' | 'crate' | 'boost';
+  type: 'coin' | 'crate' | 'boost' | 'repair';
   collected: boolean;
   bobOffset: number;
   value: number;
@@ -73,7 +82,7 @@ export interface Particle {
   size: number;
   color: string;
   alpha: number;
-  type: 'wake' | 'splash' | 'collect' | 'foam';
+  type: 'wake' | 'splash' | 'collect' | 'foam' | 'spark' | 'smoke';
 }
 
 export interface WakePoint {
@@ -89,6 +98,25 @@ export interface Projectile {
   vx: number;
   vy: number;
   life: number;
+}
+
+// "+1", "SUNK!", "BOOST!" — short world-space text that floats up and fades.
+export interface FloatingText {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  life: number;
+  maxLife: number;
+  size: number;
+}
+
+// A sunk enemy boat, kept around briefly so it visibly lists and goes under.
+export interface Wreck {
+  x: number;
+  y: number;
+  rotation: number;
+  age: number;
 }
 
 export interface WindState {
@@ -136,6 +164,20 @@ export interface GameState {
   // so callers can detect "a shot just went off" the same way they watch
   // ramKills for "a kill just happened", without engine.ts owning audio.
   shotsFired: number;
+  // ---- Feel / presentation (all optional-in-spirit: createInitialState sets them) ----
+  shake: number;          // screen-shake amplitude in px, decays over time
+  damageFlash: number;    // 1 → 0 red flash after taking a hit
+  lightning: number;      // 1 → 0 white flash during storms
+  lightningStrikes: number; // counter so the page can play thunder, like shotsFired
+  floaters: FloatingText[];
+  wrecks: Wreck[];
+  repairs: number;        // counter: repair kits picked up (for sfx)
+  boostsCollected: number;
+  turnAccum: number;      // total radians steered this voyage (tutorial uses it)
+  foamAcc: number;        // fractional foam-particle emission carry-over
+  wakeAcc: number;        // fractional wake-trail point carry-over
+  // When true no hostile obstacles spawn (guided first voyage).
+  peaceful: boolean;
 }
 
 export interface ShopState {

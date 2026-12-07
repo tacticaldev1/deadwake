@@ -92,7 +92,7 @@ const CoopGame: React.FC<CoopGameProps> = ({ client, onLeave, hostJoinCode }) =>
   // effective skin directly so sailing physics reflect what was actually
   // bought, not whatever this PC's solo save happens to contain.
   const effectiveSkin = speedUpgrade.speedMod === 1 ? boatSkin : { ...boatSkin, speedMod: boatSkin.speedMod * speedUpgrade.speedMod };
-  const { gameState, startGame, stopGame, setPaused, inputRef } = useGameLoop(canvasRef, missionTarget, session.discovered, effectiveSkin);
+  const { gameState, startGame, stopGame, setPaused, inputRef } = useGameLoop(canvasRef, missionTarget, session.discovered, effectiveSkin, session.outposts);
   useGamepad(useCallback((connected: boolean) => setGamepadConnected(connected), []));
   const resolvedDevice = useDeviceMode(gamepadConnected, settings.deviceMode);
 
@@ -527,7 +527,7 @@ const CoopGame: React.FC<CoopGameProps> = ({ client, onLeave, hostJoinCode }) =>
         <button
           onClick={async () => {
             sfxButtonClick();
-            try { await navigator.clipboard.writeText(hostJoinCode); setCopiedHostCode(true); setTimeout(() => setCopiedHostCode(false), 1500); } catch {}
+            try { await navigator.clipboard.writeText(hostJoinCode); setCopiedHostCode(true); setTimeout(() => setCopiedHostCode(false), 1500); } catch { /* clipboard blocked: the code is still shown on screen */ }
           }}
           className="absolute top-3 right-3 z-20 pixel-border bg-card/90 px-2.5 py-1.5 flex items-center gap-2 hover:bg-card transition-colors"
           title="Copy join code for late-joining friends"
@@ -540,7 +540,8 @@ const CoopGame: React.FC<CoopGameProps> = ({ client, onLeave, hostJoinCode }) =>
       {screen === 'playing' && !gameState.gameOver && (
         <>
           <GameHUD score={gameState.score} coins={gameState.coins} distance={Math.floor(gameState.distance)}
-            event={gameState.event} speedBoost={gameState.speedBoostTimer > 0} health={gameState.health} maxHealth={gameState.maxHealth} />
+            event={gameState.event} speedBoost={gameState.speedBoostTimer > 0} health={gameState.health} maxHealth={gameState.maxHealth}
+            wind={gameState.wind} boatAngle={gameState.boatAngle} boostRemaining={gameState.speedBoostTimer} />
           <MiniMap state={gameState} discoveredIds={session.discovered} peers={peersAtSea} extraVillages={session.outposts} />
           <CoopPlayersList players={session.players} selfId={session.selfId} empireRank={empireRank} />
           {dockableVillage && <DockPrompt village={dockableVillage} onDock={() => dockAtVillage(dockableVillage)} />}

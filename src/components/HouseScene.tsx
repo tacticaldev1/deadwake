@@ -4,20 +4,25 @@ interface HouseSceneProps {
   onComplete: () => void;
 }
 
-const INTRO_LINES = [
+const INTRO_LINES: { text: string; delay: number; takesLetter?: boolean }[] = [
   { text: "...", delay: 1500 },
   { text: "The house is quiet now.", delay: 80 },
-  { text: "Father's coat still hangs by the door.", delay: 80 },
-  { text: "The kettle is cold.", delay: 80 },
-  { text: "On the table — a letter, a map, and a key.", delay: 80 },
-  { text: '"If you\'re reading this, the tide has taken me."', delay: 60 },
-  { text: '"The boat is yours. The routes are yours."', delay: 60 },
-  { text: '"Keep them safe. Keep them hidden."', delay: 60 },
-  { text: '"Something stirs in the deep water, child."', delay: 60 },
-  { text: '"Do not sail east. Not yet."', delay: 60 },
-  { text: "You fold the letter. You take the key.", delay: 80 },
+  { text: "Father's coat still hangs by the door. It smells of tar and lamp oil.", delay: 80 },
+  { text: "The kettle is cold. The tide clock on the wall has stopped.", delay: 80 },
+  { text: "On the table — a letter, a chart, and the key to his boat.", delay: 80 },
+  { text: '"If you\'re reading this, the tide has taken me. I\'m sorry. I meant to tell you all of it myself."', delay: 60 },
+  { text: '"The boat is yours. So are my routes — Salt Cove, Grey Harbor, Mistford, and home."', delay: 60 },
+  { text: '"Keep the lanterns lit in every port. Whatever anyone tells you, they are not for show."', delay: 60 },
+  { text: '"There are dark sails on the water now. Don\'t let them catch you, and never follow one."', delay: 60 },
+  { text: '"And do not sail east. Not until you have walked every route I walked."', delay: 60 },
+  { text: '"Kai will meet you at the dock. Trust Kai. Trust Mara with the boat. Trust no current that runs warm."', delay: 60 },
+  { text: '"— your father, who should have said more, and sooner."', delay: 60 },
+  { text: "You fold the letter into your coat. You take the key.", delay: 80, takesLetter: true },
+  { text: "Somewhere out in the fog, a bell rings once.", delay: 80 },
   { text: "The harbor is waiting.", delay: 80 },
 ];
+// The letter stays on the table until this line picks it up.
+const LETTER_TAKEN = INTRO_LINES.findIndex(l => l.takesLetter);
 
 const W = 320;
 const H = 240;
@@ -148,7 +153,7 @@ const HouseScene: React.FC<HouseSceneProps> = ({ onComplete }) => {
   const rafRef = useRef(0);
 
   const currentLine = INTRO_LINES[lineIndex];
-  const showLetter = lineIndex < 10;
+  const showLetter = lineIndex < LETTER_TAKEN;
   const dadAlpha = lineIndex >= 1 ? Math.min(0.5, (lineIndex - 1) * 0.08) : 0;
 
   // Ambient render loop for the candle flicker / dad's soft glow.
@@ -200,16 +205,25 @@ const HouseScene: React.FC<HouseSceneProps> = ({ onComplete }) => {
     }
   }, [isTyping, lineIndex, currentLine, onComplete]);
 
+  const skipAll = useCallback(() => {
+    setShowScene(false);
+    setTimeout(onComplete, 400);
+  }, [onComplete]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === ' ' || e.key === 'Enter' || e.key === 'e') {
+      if (e.key === ' ' || e.key === 'Enter' || e.key === 'e' || e.key === 'E') {
         e.preventDefault();
+        if (e.repeat) return;
         handleAdvance();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        skipAll();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [handleAdvance]);
+  }, [handleAdvance, skipAll]);
 
   return (
     <div
@@ -218,6 +232,12 @@ const HouseScene: React.FC<HouseSceneProps> = ({ onComplete }) => {
       style={{ cursor: 'pointer' }}
     >
       <div className="absolute inset-0 scanlines opacity-10 pointer-events-none" />
+      <button
+        onClick={(e) => { e.stopPropagation(); skipAll(); }}
+        className="absolute top-4 right-4 font-body text-sm text-muted-foreground hover:text-foreground z-10"
+      >
+        skip intro [Esc] ▸▸
+      </button>
 
       <canvas
         ref={canvasRef}
@@ -241,7 +261,7 @@ const HouseScene: React.FC<HouseSceneProps> = ({ onComplete }) => {
           </p>
           <div className="text-right mt-2">
             <span className="font-body text-xs text-muted-foreground">
-              {isTyping ? '[click to skip]' : lineIndex < INTRO_LINES.length - 1 ? '[click to continue]' : '[click to leave]'}
+              {isTyping ? '[E / click · skip text]' : lineIndex < INTRO_LINES.length - 1 ? '[E / click · continue]' : '[E / click · head to the harbor]'}
             </span>
           </div>
         </div>

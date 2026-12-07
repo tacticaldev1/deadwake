@@ -147,6 +147,24 @@
     transform: translate(2px, 2px);
   }
 
+  /* Keyboard / controller focus: a chunky pixel caret so it's obvious which
+     button E / Enter / gamepad A will press. */
+  button:focus-visible {
+    outline: 2px solid hsl(var(--primary));
+    outline-offset: 3px;
+  }
+  .pixel-btn:focus-visible {
+    filter: brightness(1.15);
+  }
+  .pixel-btn:focus-visible::before {
+    content: '>';
+    position: absolute;
+    margin-left: -1.6em;
+    color: hsl(var(--primary));
+    animation: nav-caret 0.8s steps(2) infinite;
+  }
+  @keyframes nav-caret { 50% { opacity: 0; } }
+
   .scanlines {
     background: repeating-linear-gradient(
       0deg,

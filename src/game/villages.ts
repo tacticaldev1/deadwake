@@ -99,7 +99,7 @@ export function loadDiscovery(): DiscoveryState {
   try {
     const saved = localStorage.getItem('deadwake_discovery');
     if (saved) return JSON.parse(saved);
-  } catch {}
+  } catch { /* missing or corrupt save: fall back to defaults */ }
   return { discovered: ['haven'] };
 }
 
@@ -120,7 +120,7 @@ export function loadCurrentVillage(extra: Village[] = []): string {
   try {
     const saved = localStorage.getItem('deadwake_current_village');
     if (saved && getVillage(saved, extra)) return saved;
-  } catch {}
+  } catch { /* missing or corrupt save: fall back to defaults */ }
   return 'haven';
 }
 

@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useRef } from 'react';
+import { useMenuNavigation } from '../hooks/use-menu-navigation';
 import { sfxButtonClick } from '../game/sfx';
 
 interface PauseMenuProps {
@@ -12,10 +13,13 @@ interface PauseMenuProps {
   onControls: () => void;
   onSettings: () => void;
   onMainMenu: () => void;
+  onLogBook?: () => void;
 }
 
-const PauseMenu: React.FC<PauseMenuProps> = ({ isSailing, muted, onResume, onToggleSound, onAbandonVoyage, onReturnHome, onCharacter, onControls, onSettings, onMainMenu }) => {
+const PauseMenu: React.FC<PauseMenuProps> = ({ isSailing, muted, onResume, onToggleSound, onAbandonVoyage, onReturnHome, onCharacter, onControls, onSettings, onMainMenu, onLogBook }) => {
   const click = (fn: () => void) => () => { sfxButtonClick(); fn(); };
+  const menuRef = useRef<HTMLDivElement>(null);
+  useMenuNavigation(menuRef, { onBack: onResume, autoFocus: true });
 
   return (
     <div className="absolute inset-0 z-50 flex items-center justify-center bg-background/80">
@@ -23,7 +27,7 @@ const PauseMenu: React.FC<PauseMenuProps> = ({ isSailing, muted, onResume, onTog
       <div className="animate-fade-in flex flex-col items-center gap-6 pixel-border bg-card/95 p-6 md:p-8 max-w-xs w-full mx-4 relative z-10">
         <h2 className="font-display text-sm text-foreground text-center">PAUSED</h2>
 
-        <div className="flex flex-col gap-2 w-full">
+        <div ref={menuRef} className="flex flex-col gap-2 w-full">
           <button
             onClick={click(onResume)}
             className="px-4 py-3 bg-primary text-primary-foreground font-display text-[10px] pixel-btn transition-colors hover:bg-primary/80"
@@ -37,6 +41,15 @@ const PauseMenu: React.FC<PauseMenuProps> = ({ isSailing, muted, onResume, onTog
           >
             SOUND: {muted ? 'OFF' : 'ON'}
           </button>
+
+          {onLogBook && (
+            <button
+              onClick={click(onLogBook)}
+              className="px-4 py-3 bg-secondary text-secondary-foreground font-display text-[10px] pixel-btn transition-colors hover:bg-secondary/80 border border-border"
+            >
+              FATHER'S LOG
+            </button>
+          )}
 
           <button
             onClick={click(onCharacter)}
@@ -85,7 +98,7 @@ const PauseMenu: React.FC<PauseMenuProps> = ({ isSailing, muted, onResume, onTog
           </button>
         </div>
 
-        <p className="font-body text-sm text-muted-foreground text-center">Press ESC to resume</p>
+        <p className="font-body text-sm text-muted-foreground text-center">ESC / gamepad B to resume</p>
       </div>
     </div>
   );

@@ -9,7 +9,7 @@ export function loadMilestones(): MilestoneState {
   try {
     const saved = localStorage.getItem('deadwake_milestones');
     if (saved) return JSON.parse(saved);
-  } catch {}
+  } catch { /* missing or corrupt save: fall back to defaults */ }
   return { earned: [] };
 }
 

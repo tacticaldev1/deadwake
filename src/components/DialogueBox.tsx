@@ -1,8 +1,15 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useMenuNavigation } from '../hooks/use-menu-navigation';
 import { DialogueSequence, DialogueChoice, NPC_PORTRAITS } from '../game/dialogue';
 import { PlayerProfile, resolveDialogueText } from '../game/profile';
 import { FriendshipProgress } from '../game/friendship';
 import { sfxButtonClick } from '../game/sfx';
+
+// Voices that aren't villagers: no friendship meter, styled as narration.
+const SPECIAL_SPEAKERS: Record<string, { emoji: string; color: string; name: string }> = {
+  narrator: { emoji: '~', color: 'hsl(210, 15%, 70%)', name: '' },
+  father: { emoji: '✎', color: 'hsl(40, 45%, 65%)', name: "Father's hand" },
+};
 
 interface DialogueBoxProps {
   sequence: DialogueSequence;
@@ -21,7 +28,9 @@ const DialogueBox: React.FC<DialogueBoxProps> = ({ sequence, onComplete, onChoic
   const [isTyping, setIsTyping] = useState(true);
 
   const currentLine = sequence.lines[lineIndex];
-  const npcInfo = NPC_PORTRAITS[currentLine?.speaker] || { emoji: '?', color: 'hsl(0,0%,50%)', name: '???' };
+  const npcInfo = SPECIAL_SPEAKERS[currentLine?.speaker] || NPC_PORTRAITS[currentLine?.speaker] || { emoji: '?', color: 'hsl(0,0%,50%)', name: '???' };
+  const isNarration = currentLine?.speaker === 'narrator' || currentLine?.speaker === 'father';
+  const choicesRef = useRef<HTMLDivElement>(null);
   const resolvedText = currentLine ? resolveDialogueText(currentLine.text, profile, villageName) : '';
   const isChoiceLine = !isTyping && !!currentLine?.choices?.length;
 
@@ -58,7 +67,7 @@ const DialogueBox: React.FC<DialogueBoxProps> = ({ sequence, onComplete, onChoic
     } else {
       onComplete(sequence.onComplete);
     }
-  }, [isTyping, isChoiceLine, lineIndex, sequence, currentLine, onComplete]);
+  }, [isTyping, isChoiceLine, lineIndex, sequence, resolvedText, onComplete]);
 
   const handleChoice = (choice: DialogueChoice) => {
     sfxButtonClick();
@@ -69,12 +78,15 @@ const DialogueBox: React.FC<DialogueBoxProps> = ({ sequence, onComplete, onChoic
     const onKey = (e: KeyboardEvent) => {
       if (e.key === ' ' || e.key === 'Enter' || e.key === 'e' || e.key === 'E') {
         e.preventDefault();
+        if (e.repeat) return; // holding E shouldn't blast through a whole conversation
         handleAdvance();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [handleAdvance]);
+
+  useMenuNavigation(choicesRef, { active: isChoiceLine, autoFocus: true, armDelayMs: 650 });
 
   if (!currentLine) return null;
 
@@ -90,6 +102,9 @@ const DialogueBox: React.FC<DialogueBoxProps> = ({ sequence, onComplete, onChoic
             <span className="font-display text-xs" style={{ color: npcInfo.color, textShadow: '0 1px 2px rgba(0,0,0,0.8)' }}>
               {npcInfo.name}
             </span>
+            {sequence.lines.length > 1 && (
+              <span className="font-display text-[7px] text-muted-foreground/70">{lineIndex + 1}/{sequence.lines.length}</span>
+            )}
             {friendshipProgress && (
               <div className="ml-auto flex flex-col items-end gap-0.5 min-w-[84px]">
                 <span className="font-display text-[6px] text-muted-foreground">
@@ -108,7 +123,7 @@ const DialogueBox: React.FC<DialogueBoxProps> = ({ sequence, onComplete, onChoic
 
           {/* Text */}
           <div className="px-4 py-3 min-h-[60px] flex items-center">
-            <p className="font-body text-xl text-foreground leading-relaxed">
+            <p className={`font-body text-xl leading-relaxed ${isNarration ? 'italic text-foreground/80' : 'text-foreground'}`}>
               {displayedText}
               {isTyping && <span className="animate-typewriter-cursor text-primary">_</span>}
             </p>
@@ -116,7 +131,7 @@ const DialogueBox: React.FC<DialogueBoxProps> = ({ sequence, onComplete, onChoic
 
           {/* Choices */}
           {isChoiceLine ? (
-            <div className="px-4 pb-4 flex flex-col gap-2" onClick={(e) => e.stopPropagation()}>
+            <div ref={choicesRef} className="px-4 pb-4 flex flex-col gap-2" onClick={(e) => e.stopPropagation()}>
               {currentLine.choices!.map((choice, i) => (
                 <button
                   key={i}
@@ -126,12 +141,13 @@ const DialogueBox: React.FC<DialogueBoxProps> = ({ sequence, onComplete, onChoic
                   ▸ {choice.label}
                 </button>
               ))}
+              <span className="font-body text-xs text-muted-foreground text-right" data-nav-skip>W/S or ↑/↓ to choose · E to answer</span>
             </div>
           ) : (
             /* Prompt */
             <div className="px-4 pb-2 flex justify-end">
               <span className="font-body text-sm text-muted-foreground">
-                {isTyping ? '[click]' : lineIndex < sequence.lines.length - 1 ? '[continue ▸]' : '[close ▸]'}
+                {isTyping ? '[E / click]' : lineIndex < sequence.lines.length - 1 ? '[E · continue ▸]' : '[E · close ▸]'}
               </span>
             </div>
           )}

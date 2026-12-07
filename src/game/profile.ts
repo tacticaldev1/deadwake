@@ -59,7 +59,7 @@ export function loadProfile(): PlayerProfile {
       if (parsed.color && !parsed.outfitColor) parsed.outfitColor = parsed.color;
       return { ...DEFAULT_PROFILE, ...parsed };
     }
-  } catch {}
+  } catch { /* missing or corrupt save: fall back to defaults */ }
   return { ...DEFAULT_PROFILE };
 }
 
@@ -82,4 +82,12 @@ export function resolveDialogueText(text: string, profile: PlayerProfile, villag
     .replace(/\{hair\}/g, findLabel(profile.hairColor, HAIR_COLORS))
     .replace(/\{accent\}/g, findLabel(profile.accentColor, ACCENT_COLORS))
     .replace(/\{village\}/g, villageName || 'this port');
+}
+
+// "Captain Captain" read oddly with the default name — only prefix the title
+// when the player has actually named themselves.
+export function captainTitle(name: string): string {
+  const n = name.trim();
+  if (!n || n.toLowerCase() === 'captain') return 'Captain';
+  return /^captain\b/i.test(n) ? n : `Captain ${n}`;
 }

@@ -8,7 +8,8 @@ export class LanServer {
   private sockets = new Map<string, WebSocket>();
 
   constructor(port: number) {
-    this.wss = new WebSocketServer({ host: '0.0.0.0', port });
+    // Generous for game traffic, but stops one client from sending huge frames.
+    this.wss = new WebSocketServer({ host: '0.0.0.0', port, maxPayload: 64 * 1024 });
 
     this.wss.on('connection', (socket: WebSocket) => {
       const send = (msg: HostMessage) => {
@@ -20,6 +21,7 @@ export class LanServer {
       socket.on('message', (raw: Buffer) => {
         try {
           const msg = JSON.parse(raw.toString()) as ClientMessage;
+          if (!msg || typeof msg !== 'object' || typeof (msg as { type?: unknown }).type !== 'string') return;
           this.session.onMessage(playerId, msg);
         } catch (err) {
           console.error('[coop] bad client message', err);

@@ -66,7 +66,7 @@ const YOUR_SHIP = (skin: BoatSkin): LegendItem => ({
 
 const COLLECTIBLES: LegendItem[] = [
   {
-    name: 'Coin', desc: 'Worth 1 ◆. Scattered across open water.',
+    name: 'Coin', desc: 'Worth 1 ◆. Salvage floating up from the deep — get close and it drifts to you.',
     icon: <SpriteIcon draw={ctx => drawCollectible(ctx, fakeCollectible('coin'), 1)} />,
   },
   {
@@ -74,22 +74,26 @@ const COLLECTIBLES: LegendItem[] = [
     icon: <SpriteIcon draw={ctx => drawCollectible(ctx, fakeCollectible('crate'), 1)} />,
   },
   {
-    name: 'Speed Boost', desc: 'Temporary burst of speed — also the only way to sink enemy boats (ram them while boosted).',
+    name: 'Gust in a Jar', desc: 'A few seconds of wild speed. While boosted you can ram wake-ships under.',
     icon: <SpriteIcon draw={ctx => drawCollectible(ctx, fakeCollectible('boost'), 1)} />,
+  },
+  {
+    name: 'Repair Kit', desc: 'Patches one point of hull. Turns up more often when you are badly damaged.',
+    icon: <SpriteIcon draw={ctx => drawCollectible(ctx, fakeCollectible('repair'), 1)} />,
   },
 ];
 
 const HAZARDS: LegendItem[] = [
   {
-    name: 'Rock', desc: 'Stationary. Damages you on collision.',
+    name: 'Rock', desc: 'Stationary shoals. Hitting one costs a point of hull.',
     icon: <SpriteIcon draw={ctx => drawObstacle(ctx, fakeObstacle('rock', 15), 1)} />,
   },
   {
-    name: 'Enemy Boat', desc: 'Chases you when close. Rams you for damage — or ram it back while boosted to sink it.',
+    name: 'Wake-ship', desc: 'Black sails, no crew. Follows your wake and rams. Two cannon hits — or one boosted ram — sinks it. Never enters lantern light.',
     icon: <SpriteIcon draw={ctx => drawObstacle(ctx, fakeObstacle('boat', 15, 0), 1)} />,
   },
   {
-    name: 'Storm', desc: 'A dark, drifting squall. Reduces visibility and worsens the wind.',
+    name: 'Maelstrom', desc: 'A drifting whirlpool. Drags you toward its eye and batters the hull. Sail hard away from the centre.',
     icon: <SpriteIcon draw={ctx => drawObstacle(ctx, fakeObstacle('storm', 16), 1)} />,
   },
 ];
