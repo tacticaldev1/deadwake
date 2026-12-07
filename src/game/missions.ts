@@ -47,7 +47,7 @@ export const ACT1_MISSIONS: Mission[] = [
   {
     id: 'first_delivery_salt',
     title: 'To Salt Cove',
-    description: "Sail east to Salt Cove. Deliver Naveen's supply crate to Old Ren the fisher.",
+    description: "Sail east to Salt Cove. Old Ren the fisher is waiting on lamp oil and net-floats from Haven.",
     type: 'delivery',
     status: 'available',
     reward: { coins: 40 },
@@ -62,7 +62,7 @@ export const ACT1_MISSIONS: Mission[] = [
   {
     id: 'delivery_grey',
     title: 'To Grey Harbor',
-    description: 'Sail southwest to Grey Harbor. Deliver the fisher\'s catch to Naveen.',
+    description: "Sail southwest to Grey Harbor. Deliver Ren's catch — what's left of it — to Naveen the trader.",
     type: 'delivery',
     status: 'available',
     reward: { coins: 55 },
@@ -78,7 +78,7 @@ export const ACT1_MISSIONS: Mission[] = [
   {
     id: 'delivery_mistford',
     title: 'To Mistford',
-    description: 'Sail north to Mistford. Bells and oil for the Bellkeeper.',
+    description: 'Sail north into the Mistford fog. New bell-rope and lamp oil for the Bellkeeper.',
     type: 'delivery',
     status: 'available',
     reward: { coins: 70 },
@@ -94,7 +94,7 @@ export const ACT1_MISSIONS: Mission[] = [
   {
     id: 'return_haven',
     title: 'Return to Haven',
-    description: 'The child gave you a strange map. Bring it home to the Harbormaster.',
+    description: "Nia drew you a black island with a light on it. Bring the drawing home to the Harbormaster.",
     type: 'delivery',
     status: 'available',
     reward: { coins: 30 },
@@ -105,12 +105,12 @@ export const ACT1_MISSIONS: Mission[] = [
     giverVillage: 'mistford',
     act: 1,
     requires: ['delivery_mistford'],
-    onCompleteDialogue: 'harbormaster_first',
+    onCompleteDialogue: 'map_returned',
   },
   {
     id: 'collect_salvage',
     title: 'Salvage Run',
-    description: 'The tide brings up strange things. Collect 10 coins from open water.',
+    description: "Mara needs coin for timber. The tide brings up strange things — salvage 10 coins from open water.",
     type: 'collect',
     status: 'available',
     reward: { coins: 20 },
@@ -123,7 +123,7 @@ export const ACT1_MISSIONS: Mission[] = [
   {
     id: 'hunt_wakes',
     title: 'Clear the Wakes',
-    description: 'Dark boats prowl these waters. Ram them while boosted, or fire the cannon, to sink 3 and scatter the pack.',
+    description: 'Wake-ships are stalking the Haven lanes. Sink 3 — cannon (two hits each) or ram them while boosted.',
     type: 'hunt',
     status: 'available',
     reward: { coins: 50 },
@@ -140,7 +140,7 @@ export const ACT2_MISSIONS: Mission[] = [
   {
     id: 'east_forbidden',
     title: 'The Forbidden East',
-    description: 'Sail far east to Ashenreach. Father warned against this. Go anyway.',
+    description: 'Sail far east, past the shoals, to Ashenreach — the black rock in Nia\'s drawing. Your father forbade it. Go anyway.',
     type: 'delivery',
     status: 'available',
     reward: { coins: 150 },
@@ -156,7 +156,7 @@ export const ACT2_MISSIONS: Mission[] = [
   {
     id: 'saltwidow_favor',
     title: "The Widow's Vigil",
-    description: 'Salvage what the tide gives up — 15 coins — so the dock lanterns can be relit.',
+    description: "Salt Cove's dock lanterns are guttering. Salvage 15 coins so Maren can buy oil and relight them.",
     type: 'collect',
     status: 'available',
     reward: { coins: 60 },
@@ -170,7 +170,7 @@ export const ACT2_MISSIONS: Mission[] = [
   {
     id: 'bellkeeper_watch',
     title: 'Ride Out the Bell',
-    description: "Stay on open water 25 seconds while the fog bell rings on its own. Don't ask why.",
+    description: "The fog bell is counting again. Hold open water for 25 seconds and see what's passing under it.",
     type: 'survive',
     status: 'available',
     reward: { coins: 60 },
@@ -184,7 +184,7 @@ export const ACT2_MISSIONS: Mission[] = [
   {
     id: 'race_mistford',
     title: 'Outrun the Tide',
-    description: 'Grey Harbor to Mistford, before the tide turns. Reach the dock in 35 seconds or the bet is lost.',
+    description: "Bram bet the harbor you can't make Mistford before the tide turns. Dock there in 35 seconds.",
     type: 'race',
     status: 'available',
     reward: { coins: 90 },
@@ -203,7 +203,7 @@ export const ACT3_MISSIONS: Mission[] = [
   {
     id: 'final_reckoning',
     title: 'The Last Posting',
-    description: 'Ashenreach again. The Stranger is waiting for your answer.',
+    description: 'The Light at Ashenreach is nearly out. Sail east one last time — the keeper is waiting for your answer.',
     type: 'delivery',
     status: 'available',
     reward: { coins: 200 },
@@ -264,7 +264,7 @@ export function loadMissionState(extra: Village[] = []): MissionState {
       }
       return parsed;
     }
-  } catch {}
+  } catch { /* missing or corrupt save: fall back to defaults */ }
   return createMissionState();
 }
 

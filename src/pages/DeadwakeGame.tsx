@@ -10,7 +10,13 @@ import { getEmpireRank } from '../game/empireRank';
 import {
   resumeAudio, sfxCollectCoin, sfxCollectCrate, sfxBoost, sfxCrash, startAmbient, stopAmbient, isMuted, setMuted,
   sfxRamHit, sfxCannonFire, sfxMissionComplete, sfxMissionFail, sfxDock, sfxDiscovery, sfxEnding, sfxPauseToggle, sfxButtonClick,
+  sfxThunder, sfxRepair, sfxHullHit, sfxLogPage,
 } from '../game/sfx';
+import { createInitialState, renderGame, updateGame } from '../game/engine';
+import { resolveSoloSkin } from '../game/useGameLoop';
+import { FATHERS_LOG } from '../game/dialogue';
+import GuidedVoyage from '../components/GuidedVoyage';
+import LogPageOverlay from '../components/LogPageOverlay';
 import { PlayerProfile, loadProfile, saveProfile } from '../game/profile';
 import { CargoState, loadCargoState, saveCargoState, dropOffCargo, loseCargoAtSea } from '../game/cargo';
 import { MilestoneState, loadMilestones, saveMilestones, markMilestoneEarned } from '../game/milestones';
@@ -23,7 +29,6 @@ import GameHUD from '../components/GameHUD';
 import GameOverScreen from '../components/GameOverScreen';
 import ShopScreen from '../components/ShopScreen';
 import MiniMap from '../components/MiniMap';
-import TutorialOverlay from '../components/TutorialOverlay';
 import AdminPanel from '../components/AdminPanel';
 import VillageWalkScene from '../components/VillageWalkScene';
 import MissionHUD from '../components/MissionHUD';
@@ -54,7 +59,14 @@ const DeadwakeGame: React.FC<DeadwakeGameProps> = ({ onEnterCoop }) => {
   // can point at a founded outpost, not just one of the base 5 villages).
   const [outposts, setOutposts] = useState<OutpostState>(() => loadOutposts());
   const [missionState, setMissionState] = useState<MissionState>(loadMissionState(outposts.outposts));
-  const [showTutorial, setShowTutorial] = useState(() => !localStorage.getItem('deadwake_tutorial_done'));
+  // Guided first voyage: active until the player reaches its last step (or skips).
+  const [guided, setGuided] = useState(() => !localStorage.getItem('deadwake_tutorial_done'));
+  const guidedDoneRef = useRef(false);
+  // Docking is held back during the guided voyage until its last step.
+  const [guidedDockReady, setGuidedDockReady] = useState(false);
+  // Father's log page to show (on first discovering a port, or re-read from the pause menu).
+  const [logPage, setLogPage] = useState<string | null>(null);
+  const [showLogBook, setShowLogBook] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
   const [isFirstHouseVisit, setIsFirstHouseVisit] = useState(() => !localStorage.getItem('deadwake_house_done'));
   const [firstVillageVisit, setFirstVillageVisit] = useState(() => !localStorage.getItem('deadwake_visited_port'));
@@ -180,7 +192,7 @@ const DeadwakeGame: React.FC<DeadwakeGameProps> = ({ onEnterCoop }) => {
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const missionTarget = activeMissionDuringPlay?.target || null;
-  const { gameState, startGame, stopGame, setPaused, inputRef } = useGameLoop(canvasRef, missionTarget, discovery.discovered);
+  const { gameState, startGame, stopGame, setPaused, inputRef, mutateState } = useGameLoop(canvasRef, missionTarget, discovery.discovered, undefined, outposts.outposts);
 
   const boatSkin = BOAT_SKINS.find(s => s.id === shop.selectedSkin) || BOAT_SKINS[0];
   const currentVillage = getVillage(currentVillageId, outposts.outposts) || VILLAGES[0];
@@ -199,6 +211,9 @@ const DeadwakeGame: React.FC<DeadwakeGameProps> = ({ onEnterCoop }) => {
   const prevGameOverRef = useRef(false);
   const prevRamKillsRef = useRef(0);
   const prevShotsFiredRef = useRef(0);
+  const prevThunderRef = useRef(0);
+  const prevRepairsRef = useRef(0);
+  const prevHealthRef = useRef(3);
 
   // Audio hooks
   useEffect(() => {
@@ -217,7 +232,14 @@ const DeadwakeGame: React.FC<DeadwakeGameProps> = ({ onEnterCoop }) => {
     prevShotsFiredRef.current = gs.shotsFired;
     if (gs.gameOver && !prevGameOverRef.current) sfxCrash();
     prevGameOverRef.current = gs.gameOver;
-  }, [gameState.coins, gameState.speedBoostTimer, gameState.ramKills, gameState.shotsFired, gameState.gameOver, screen]);
+    if (gs.lightningStrikes > prevThunderRef.current) setTimeout(sfxThunder, 250 + Math.random() * 600);
+    prevThunderRef.current = gs.lightningStrikes;
+    if (gs.repairs > prevRepairsRef.current) sfxRepair();
+    prevRepairsRef.current = gs.repairs;
+    if (gs.health < prevHealthRef.current && !gs.gameOver) sfxHullHit();
+    prevHealthRef.current = gs.health;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gameState.coins, gameState.speedBoostTimer, gameState.ramKills, gameState.shotsFired, gameState.gameOver, gameState.lightningStrikes, gameState.repairs, gameState.health, screen]);
 
   // Non-village mission progress (collect/survive)
   useEffect(() => {
@@ -284,7 +306,7 @@ const DeadwakeGame: React.FC<DeadwakeGameProps> = ({ onEnterCoop }) => {
       if (dockableVillage) setDockableVillage(null);
       return;
     }
-    const nearby = findNearbyVillage(gameState.boatX, gameState.boatY, outposts.outposts);
+    const nearby = guided && !guidedDockReady ? null : findNearbyVillage(gameState.boatX, gameState.boatY, outposts.outposts);
     // Show dock prompt only if it's a village we haven't just left,
     // OR if we've moved sufficiently far from the last dock.
     if (nearby && nearby.id !== lastDockedVillageId) {
@@ -305,7 +327,7 @@ const DeadwakeGame: React.FC<DeadwakeGameProps> = ({ onEnterCoop }) => {
         }
       }
     }
-  }, [gameState.boatX, gameState.boatY, gameState.gameOver, screen, lastDockedVillageId, dockableVillage, outposts.outposts]);
+  }, [gameState.boatX, gameState.boatY, gameState.gameOver, screen, lastDockedVillageId, dockableVillage, outposts.outposts, guided, guidedDockReady]);
 
   // Banks whatever coins/score were earned in the current voyage into the persistent
   // shop wallet. Safe to call any time a voyage ends (dock, death, or abandoning via
@@ -327,15 +349,19 @@ const DeadwakeGame: React.FC<DeadwakeGameProps> = ({ onEnterCoop }) => {
     setLastDockedVillageId(village.id);
     setDockableVillage(null);
     setScreen('village');
+    if (guidedDoneRef.current) setGuided(false);
     if (!discovery.discovered.includes(village.id)) {
       const nextDiscovery = markDiscovered(discovery, village.id);
       setDiscovery(nextDiscovery);
       saveDiscovery(nextDiscovery);
       sfxDiscovery();
+      if (FATHERS_LOG[village.id]) {
+        setTimeout(() => { sfxLogPage(); setLogPage(village.id); }, 700);
+      }
     } else {
       sfxDock();
     }
-  }, [stopGame, bankRunCoins, discovery]);
+  }, [stopGame, bankRunCoins, discovery, setCurrentVillageId]);
 
   // A milestone (the old "ending") is a story payoff, not a stopping point —
   // it overlays whatever screen is already active and never touches `screen`.
@@ -389,6 +415,7 @@ const DeadwakeGame: React.FC<DeadwakeGameProps> = ({ onEnterCoop }) => {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== 'escape') return;
+      if (logPage || showLogBook) return; // the log overlay handles its own Escape
       if (showSettings) { setShowSettings(false); return; }
       if (showControls) { setShowControls(false); return; }
       if (showCharacter) { setShowCharacter(false); return; }
@@ -397,12 +424,12 @@ const DeadwakeGame: React.FC<DeadwakeGameProps> = ({ onEnterCoop }) => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [screen, showChart, showCharacter, showControls, showSettings]);
+  }, [screen, showChart, showCharacter, showControls, showSettings, logPage, showLogBook]);
 
   // Freeze the simulation (without resetting it) while paused or customizing during a voyage
   useEffect(() => {
-    if (screen === 'playing') setPaused(showPauseMenu || showCharacter || showControls || showSettings);
-  }, [showPauseMenu, showCharacter, showControls, showSettings, screen, setPaused]);
+    if (screen === 'playing') setPaused(showPauseMenu || showCharacter || showControls || showSettings || showLogBook);
+  }, [showPauseMenu, showCharacter, showControls, showSettings, showLogBook, screen, setPaused]);
 
   // Flow: Menu → House (first voyage ever, only) → village
   const handlePlay = useCallback(() => {
@@ -415,7 +442,7 @@ const DeadwakeGame: React.FC<DeadwakeGameProps> = ({ onEnterCoop }) => {
     localStorage.setItem('deadwake_house_done', '1');
     setCurrentVillageId('haven');
     setScreen('village');
-  }, []);
+  }, [setCurrentVillageId]);
 
   // Boats set sail just outside the dock of whichever village they're departing from,
   // instead of always the world origin (previously a dead-code stub did nothing here).
@@ -424,51 +451,58 @@ const DeadwakeGame: React.FC<DeadwakeGameProps> = ({ onEnterCoop }) => {
     return v ? { x: v.x, y: v.y + v.radius + 40 } : { x: 0, y: 0 };
   }, [outposts.outposts]);
 
-  const handleSetSail = useCallback((mission?: Mission) => {
-    startAmbient();
+  const resetVoyageRefs = useCallback(() => {
     prevCoinsRef.current = 0;
     prevBoostRef.current = false;
     prevGameOverRef.current = false;
     prevRamKillsRef.current = 0;
     prevShotsFiredRef.current = 0;
+    prevThunderRef.current = 0;
+    prevRepairsRef.current = 0;
+    prevHealthRef.current = 3;
+  }, []);
+
+  const handleSetSail = useCallback((mission?: Mission) => {
+    startAmbient();
+    resetVoyageRefs();
     setActiveMissionDuringPlay(mission || null);
     setLastDockedVillageId(currentVillageId);
     setScreen('playing');
-    if (!showTutorial) {
-      setTimeout(() => {
-        const { x, y } = spawnPointForVillage(currentVillageId);
-        startGame(x, y);
-      }, 100);
-    }
-  }, [startGame, showTutorial, currentVillageId, spawnPointForVillage]);
-
-  const handleTutorialDone = useCallback(() => {
-    setShowTutorial(false);
-    localStorage.setItem('deadwake_tutorial_done', '1');
     setTimeout(() => {
       const { x, y } = spawnPointForVillage(currentVillageId);
-      startGame(x, y);
+      // The guided first voyage starts with calm, empty water.
+      startGame(x, y, s => { if (guided) s.peaceful = true; });
     }, 100);
-  }, [startGame, currentVillageId, spawnPointForVillage]);
+  }, [startGame, guided, currentVillageId, spawnPointForVillage, resetVoyageRefs]);
+
+  const finishGuided = useCallback(() => {
+    localStorage.setItem('deadwake_tutorial_done', '1');
+    guidedDoneRef.current = true;
+    setGuidedDockReady(true);
+  }, []);
+
+  const handleSkipGuided = useCallback(() => {
+    sfxButtonClick();
+    finishGuided();
+    setGuided(false);
+    mutateState(s => { s.peaceful = false; s.obstacles = s.obstacles.filter(o => !o.dummy); });
+  }, [finishGuided, mutateState]);
 
   const handleRestart = useCallback(() => {
     // The game-over effect already banked this run's coins; starting fresh here.
-    prevCoinsRef.current = 0;
-    prevBoostRef.current = false;
-    prevGameOverRef.current = false;
-    prevRamKillsRef.current = 0;
-    prevShotsFiredRef.current = 0;
+    resetVoyageRefs();
     setScreen('playing');
     setTimeout(() => {
       const { x, y } = spawnPointForVillage(currentVillageId);
       startGame(x, y);
     }, 100);
-  }, [startGame, currentVillageId, spawnPointForVillage]);
+  }, [startGame, currentVillageId, spawnPointForVillage, resetVoyageRefs]);
 
   const handleReturnToVillage = useCallback(() => {
     stopGame();
     stopAmbient();
     bankRunCoins();
+    if (guidedDoneRef.current) setGuided(false);
     setScreen('village');
   }, [stopGame, bankRunCoins]);
 
@@ -510,6 +544,12 @@ const DeadwakeGame: React.FC<DeadwakeGameProps> = ({ onEnterCoop }) => {
     setCurrentVillageId('haven');
     setScreen('village');
   }, [screen, stopGame, bankRunCoins, setCurrentVillageId]);
+
+  const handleOpenLogBook = useCallback(() => {
+    setShowPauseMenu(false);
+    sfxLogPage();
+    setShowLogBook(true);
+  }, []);
 
   const handleOpenCharacter = useCallback(() => {
     setShowPauseMenu(false);
@@ -627,10 +667,46 @@ const DeadwakeGame: React.FC<DeadwakeGameProps> = ({ onEnterCoop }) => {
         }
         return nextCargo;
       });
+      if (guidedDoneRef.current) setGuided(false);
       const timer = setTimeout(() => setScreen('gameover'), 800);
       return () => clearTimeout(timer);
     }
   }, [gameState.gameOver, screen, bankRunCoins]);
+
+  // The main menu drifts a camera over a live sea behind the title: weather,
+  // salvage bobbing, the odd glint — in open water, clear of any port label.
+  useEffect(() => {
+    if (screen !== 'menu') return;
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    const skin = resolveSoloSkin();
+    const s = createInitialState(700, -450);
+    s.peaceful = true;
+    s.boatAngle = -0.35;
+    s.boatSpeed = 1.2;
+    s.wind = { direction: -0.3, strength: 0.6, targetDirection: -0.3, targetStrength: 0.6 };
+    let s2 = s;
+    let raf = 0, last = performance.now();
+    const frame = (now: number) => {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      // A slow, wide circle (~300px radius) so the view never wanders into a port.
+      const heading = -0.35 + s2.time * 0.3;
+      s2.event = 'none';
+      s2.eventTimer = 999;
+      s2.health = s2.maxHealth;
+      s2 = updateGame(s2, { up: true, down: false, left: false, right: false, mouseAngle: heading }, dt, skin);
+      // The "camera boat" itself stays invisible: no hull, wake, spray or pickup popups.
+      s2.wakeTrail = [];
+      s2.floaters = [];
+      s2.particles = s2.particles.filter(p => p.type === 'splash' || p.type === 'spark');
+      renderGame(ctx, s2, skin, canvas.width, canvas.height, undefined, ['haven'], undefined, { hideBoat: true });
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [screen]);
 
   // Canvas resize
   useEffect(() => {
@@ -647,14 +723,16 @@ const DeadwakeGame: React.FC<DeadwakeGameProps> = ({ onEnterCoop }) => {
     <div className="fixed inset-0 bg-background overflow-hidden">
       <canvas
         ref={canvasRef}
-        className={`absolute inset-0 w-full h-full ${screen === 'playing' || screen === 'gameover' ? '' : 'opacity-20'} transition-opacity duration-500`}
+        className={`absolute inset-0 w-full h-full ${screen === 'playing' || screen === 'gameover' ? '' : screen === 'menu' ? 'opacity-60' : 'opacity-20'} transition-opacity duration-500`}
         style={{ imageRendering: 'pixelated' }}
       />
 
       {screen === 'menu' && (
         <MainMenu onPlay={handlePlay} onShop={() => setScreen('shop')} onCharacter={() => setShowCharacter(true)}
           onControls={() => setShowControls(true)} onSettings={() => setShowSettings(true)} onCoop={() => onEnterCoop?.()}
-          highScore={shop.highScore} coins={shop.coins} playerName={profile.name} empireRank={empireRank} />
+          highScore={shop.highScore} coins={shop.coins} playerName={profile.name} empireRank={empireRank}
+          navActive={!showCharacter && !showControls && !showSettings && !showAdmin}
+          hasSave={!isFirstHouseVisit} />
       )}
 
       {screen === 'house' && (
@@ -682,7 +760,7 @@ const DeadwakeGame: React.FC<DeadwakeGameProps> = ({ onEnterCoop }) => {
           hiredNpcIds={hiredNpcIds}
           onTalkedToNpc={handleTalkedToNpc}
           onHireCaptain={handleHireCaptain}
-          paused={showPauseMenu || showCharacter || showControls || showSettings}
+          paused={showPauseMenu || showCharacter || showControls || showSettings || !!logPage || showLogBook}
           showTouchControls={resolvedDevice === 'touch'}
         />
       )}
@@ -700,16 +778,23 @@ const DeadwakeGame: React.FC<DeadwakeGameProps> = ({ onEnterCoop }) => {
         <MilestoneBanner milestoneId={milestoneId} coins={shop.coins} onDismiss={() => setMilestoneId(null)} />
       )}
 
-      {screen === 'playing' && showTutorial && (
-        <TutorialOverlay onDismiss={handleTutorialDone} />
-      )}
-
-      {screen === 'playing' && !gameState.gameOver && !showTutorial && (
+      {screen === 'playing' && !gameState.gameOver && (
         <>
           <GameHUD score={gameState.score} coins={gameState.coins}
             distance={Math.floor(gameState.distance)} event={gameState.event}
             speedBoost={gameState.speedBoostTimer > 0} health={gameState.health}
-            maxHealth={gameState.maxHealth} />
+            maxHealth={gameState.maxHealth}
+            wind={gameState.wind} boatAngle={gameState.boatAngle} boostRemaining={gameState.speedBoostTimer} />
+          {guided && (
+            <GuidedVoyage
+              state={gameState}
+              device={resolvedDevice}
+              mutate={mutateState}
+              destinationName={(targetVillage || mysteryVillage || homeVillage)?.name ?? null}
+              onSkip={handleSkipGuided}
+              onReachedDockStep={finishGuided}
+            />
+          )}
           <MiniMap state={gameState} discoveredIds={discovery.discovered} extraVillages={outposts.outposts} />
           {activeMissionDuringPlay && <MissionHUD mission={activeMissionDuringPlay} elapsed={gameState.time} />}
           <WaypointCompass state={gameState} targetVillage={targetVillage} mysteryVillage={mysteryVillage} homeVillage={homeVillage} />
@@ -741,6 +826,7 @@ const DeadwakeGame: React.FC<DeadwakeGameProps> = ({ onEnterCoop }) => {
           onControls={handleOpenControls}
           onSettings={handleOpenSettings}
           onMainMenu={handlePauseMainMenu}
+          onLogBook={handleOpenLogBook}
         />
       )}
 
@@ -771,6 +857,17 @@ const DeadwakeGame: React.FC<DeadwakeGameProps> = ({ onEnterCoop }) => {
       {screen === 'shop' && (
         <ShopScreen shop={shop} onUpdate={handleShopUpdate}
           onBack={() => setScreen('village')} />
+      )}
+
+      {logPage && FATHERS_LOG[logPage] && (
+        <LogPageOverlay entries={[FATHERS_LOG[logPage]]} onClose={() => setLogPage(null)} />
+      )}
+
+      {showLogBook && (
+        <LogPageOverlay
+          entries={Array.from(new Set(['haven', ...discovery.discovered])).map(id => FATHERS_LOG[id]).filter(Boolean)}
+          onClose={() => setShowLogBook(false)}
+        />
       )}
 
       {showAdmin && (

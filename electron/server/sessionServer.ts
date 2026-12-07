@@ -12,11 +12,21 @@ import { Village, markDiscovered, getAllVillages } from '../../src/game/villages
 import { outpostCost, foundNewOutpost } from '../../src/game/outposts';
 import { FriendshipState, bumpFriendshipWithGift } from '../../src/game/friendship';
 import { HiredCaptain, hireCaptain, tickCaptains } from '../../src/game/automation';
-import { NPC_PORTRAITS } from '../../src/game/dialogue';
-import { BOAT_SKINS } from '../../src/game/shopData';
+import { NPC_PORTRAITS, ENDINGS } from '../../src/game/dialogue';
+import { BOAT_SKINS, SAIL_STYLES, TRAIL_EFFECTS, SPEED_UPGRADES } from '../../src/game/shopData';
 import {
   ClientMessage, HostMessage, CoopPlayerInfo, CoopSnapshot, PartyEconomyState, CoopPlayerPosition,
 } from '../../src/net/protocol';
+
+// Prices live on the host. The client's own `price` field is ignored, so a
+// modified client can't buy everything for 0 coins out of the party wallet.
+const SHOP_CATALOG = {
+  skins: BOAT_SKINS, sails: SAIL_STYLES, trails: TRAIL_EFFECTS, speedUpgrades: SPEED_UPGRADES,
+} as const;
+// More than any single voyage can realistically earn; stops a client from
+// banking an arbitrary number into the shared wallet.
+const MAX_BANK_PER_VOYAGE = 5000;
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 const CAPTAIN_TICK_MS = 45000;
 
@@ -190,7 +200,9 @@ export class SessionServer {
 
     switch (msg.type) {
       case 'HELLO': {
-        player.info = { id: playerId, ...msg.player };
+        // id last, so a client can't claim another player's id.
+        const name = String(msg.player?.name ?? 'Captain').slice(0, 24);
+        player.info = { ...msg.player, name, id: playerId };
         const snapshot: CoopSnapshot = {
           missionState: this.missionState, portStock: this.portStock, economy: this.economy,
           discovered: this.discovered, milestoneId: this.milestoneId, outposts: this.outposts,
@@ -202,6 +214,7 @@ export class SessionServer {
       }
 
       case 'POSITION_UPDATE': {
+        if (!isNum(msg.x) || !isNum(msg.y)) return;
         player.currentVillageId = msg.villageId;
         const position: CoopPlayerPosition = { playerId, villageId: msg.villageId, x: msg.x, y: msg.y, angle: msg.angle };
         this.broadcast({ type: 'PLAYER_POSITION', position }, playerId);
@@ -307,28 +320,32 @@ export class SessionServer {
       }
 
       case 'BUY_UNLOCK': {
+        const catalog = SHOP_CATALOG[msg.kind as keyof typeof SHOP_CATALOG];
+        const item = catalog?.find(i => i.id === msg.id);
+        if (!item) return;
         const key = msg.kind === 'skins' ? 'unlockedSkins' : msg.kind === 'sails' ? 'unlockedSails' : msg.kind === 'trails' ? 'unlockedTrails' : 'unlockedSpeedUpgrades';
-        if (this.economy[key].includes(msg.id)) return;
-        if (this.economy.coins < msg.price) {
+        if (this.economy[key].includes(item.id)) return;
+        if (this.economy.coins < item.price) {
           player.send({ type: 'MISSION_REJECTED', reason: 'Not enough coins in the party wallet.' });
           return;
         }
-        this.economy = { ...this.economy, coins: this.economy.coins - msg.price, [key]: [...this.economy[key], msg.id] };
+        this.economy = { ...this.economy, coins: this.economy.coins - item.price, [key]: [...this.economy[key], item.id] };
         this.broadcast({ type: 'PARTY_ECONOMY', economy: this.economy });
         this.persist();
         break;
       }
 
       case 'BANK_COINS': {
-        if (msg.amount <= 0) return;
-        this.economy = { ...this.economy, coins: this.economy.coins + msg.amount };
+        if (!isNum(msg.amount) || msg.amount <= 0) return;
+        const amount = Math.min(MAX_BANK_PER_VOYAGE, Math.floor(msg.amount));
+        this.economy = { ...this.economy, coins: this.economy.coins + amount };
         this.broadcast({ type: 'PARTY_ECONOMY', economy: this.economy });
         this.persist();
         break;
       }
 
       case 'CHAT': {
-        const text = msg.text.trim().slice(0, 240);
+        const text = String(msg.text ?? '').trim().slice(0, 240);
         if (!text) return;
         // Sent to everyone including the sender (no separate local-echo path) —
         // one broadcast is the single source of truth for what appears in the log.
@@ -340,7 +357,7 @@ export class SessionServer {
         // First choice wins — idempotent no-op for any second one (in normal
         // play this can't race anyway, since the finale mission is already
         // gone from availableMissions the instant it's completed).
-        if (this.milestoneId) return;
+        if (this.milestoneId || !ENDINGS[msg.milestoneId]) return;
         this.milestoneId = msg.milestoneId;
         this.broadcast({ type: 'MILESTONE_CHOSEN', milestoneId: msg.milestoneId });
         this.persist();

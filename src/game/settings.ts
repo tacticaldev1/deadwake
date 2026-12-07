@@ -15,7 +15,7 @@ export function loadSettings(): GameSettings {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
     if (saved) return { ...DEFAULT_SETTINGS, ...JSON.parse(saved) };
-  } catch {}
+  } catch { /* missing or corrupt save: fall back to defaults */ }
   return { ...DEFAULT_SETTINGS };
 }
 

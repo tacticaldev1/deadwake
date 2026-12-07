@@ -1,4 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import { useMenuNavigation } from '../hooks/use-menu-navigation';
+import { captainTitle } from '../game/profile';
 import { sfxButtonClick } from '../game/sfx';
 
 interface MainMenuProps {
@@ -12,9 +14,15 @@ interface MainMenuProps {
   coins: number;
   playerName: string;
   empireRank: string;
+  /** False while another screen (settings, controls…) is open on top. */
+  navActive?: boolean;
+  /** True once the player has started the story, so the button can say "Continue". */
+  hasSave?: boolean;
 }
 
-const MainMenu: React.FC<MainMenuProps> = ({ onPlay, onShop, onCharacter, onControls, onSettings, onCoop, highScore, coins, playerName, empireRank }) => {
+const MainMenu: React.FC<MainMenuProps> = ({ onPlay, onShop, onCharacter, onControls, onSettings, onCoop, highScore, coins, playerName, empireRank, navActive = true, hasSave = false }) => {
+  const buttonsRef = useRef<HTMLDivElement>(null);
+  useMenuNavigation(buttonsRef, { active: navActive });
   const [flickerPhase, setFlickerPhase] = useState(0);
 
   useEffect(() => {
@@ -43,7 +51,7 @@ const MainMenu: React.FC<MainMenuProps> = ({ onPlay, onShop, onCharacter, onCont
           <p className="font-body text-lg text-muted-foreground tracking-widest uppercase">
             Inherit the Tide
           </p>
-          <p className="font-body text-sm text-primary/80 mt-1">Captain {playerName}</p>
+          <p className="font-body text-sm text-primary/80 mt-1">{captainTitle(playerName)}</p>
           <p className="font-display text-[8px] text-accent/90 mt-1 tracking-wide">{empireRank}</p>
         </div>
 
@@ -67,12 +75,12 @@ const MainMenu: React.FC<MainMenuProps> = ({ onPlay, onShop, onCharacter, onCont
         </div>
 
         {/* Buttons */}
-        <div className="flex flex-col gap-3 w-56">
+        <div ref={buttonsRef} className="flex flex-col gap-3 w-56">
           <button
             onClick={handlePlay}
             className="px-6 py-3 bg-primary text-primary-foreground font-display text-xs font-bold pixel-btn transition-colors hover:bg-primary/80"
           >
-            BEGIN VOYAGE
+            {hasSave ? 'CONTINUE' : 'BEGIN VOYAGE'}
           </button>
 
           <button
@@ -110,6 +118,10 @@ const MainMenu: React.FC<MainMenuProps> = ({ onPlay, onShop, onCharacter, onCont
             SETTINGS
           </button>
         </div>
+
+        <p className="font-body text-xs text-muted-foreground/70 text-center">
+          W/S or ↑/↓ to choose · E / Enter to select · gamepad supported
+        </p>
       </div>
     </div>
   );

@@ -1,5 +1,5 @@
 import { GameState } from '../game/types';
-import { drawPixelBoat, createInitialState } from '../game/engine';
+import { drawPixelBoat, createInitialState, getViewScale } from '../game/engine';
 import { BOAT_SKINS } from '../game/shopData';
 import { CoopPlayer } from './useCoopSession';
 import { PeerPositionBuffer } from './PeerPositions';
@@ -33,10 +33,11 @@ export function renderPeers(
   selfId: string | null,
 ) {
   const { cameraX, cameraY, cameraZoom } = localState;
+  const scale = getViewScale(canvasW, canvasH) * cameraZoom;
   ctx.save();
   ctx.imageSmoothingEnabled = false;
   ctx.translate(canvasW / 2, canvasH / 2);
-  ctx.scale(cameraZoom, cameraZoom);
+  ctx.scale(scale, scale);
   ctx.translate(-cameraX, -cameraY);
 
   for (const peer of Object.values(peers)) {
@@ -45,7 +46,7 @@ export function renderPeers(
     const pos = positions.get(peer.id);
     if (!pos) continue;
     const skin = BOAT_SKINS.find(s => s.id === peer.skinId) || BOAT_SKINS[0];
-    const peerState = { ...createInitialState(pos.x, pos.y), boatAngle: pos.angle };
+    const peerState = { ...createInitialState(pos.x, pos.y), boatAngle: pos.angle, wind: localState.wind };
     drawPixelBoat(ctx, peerState, skin, time);
     drawLabel(ctx, peer.name.toUpperCase(), pos.x, pos.y - 22);
   }

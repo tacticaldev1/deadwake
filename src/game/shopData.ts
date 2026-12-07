@@ -98,7 +98,7 @@ export function loadShopState(): import('./types').ShopState {
     // before speed upgrades existed still come back with valid arrays/ids
     // instead of undefined.
     if (saved) return { ...DEFAULT_SHOP_STATE, ...JSON.parse(saved) };
-  } catch {}
+  } catch { /* missing or corrupt save: fall back to defaults */ }
   return { ...DEFAULT_SHOP_STATE };
 }
 

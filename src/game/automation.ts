@@ -23,7 +23,7 @@ export function loadAutomation(): AutomationState {
   try {
     const saved = localStorage.getItem('deadwake_automation');
     if (saved) return JSON.parse(saved);
-  } catch {}
+  } catch { /* missing or corrupt save: fall back to defaults */ }
   return { hired: [] };
 }
 

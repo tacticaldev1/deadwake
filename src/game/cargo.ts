@@ -50,7 +50,7 @@ export function loadCargoState(): CargoState {
   try {
     const saved = localStorage.getItem('deadwake_cargo');
     if (saved) return { ...createCargoState(), ...JSON.parse(saved) };
-  } catch {}
+  } catch { /* missing or corrupt save: fall back to defaults */ }
   return createCargoState();
 }
 
